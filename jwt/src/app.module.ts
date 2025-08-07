@@ -5,6 +5,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { User, UserModel } from './models/user.model';
 import { JwtModule } from '@nestjs/jwt';
+import { Post, PostModel } from './models/post.model';
 
 @Module({
   imports: [
@@ -24,15 +25,21 @@ import { JwtModule } from '@nestjs/jwt';
         name: User.name,
         schema: UserModel,
       },
+      {
+        name: Post.name,
+        schema: PostModel,
+      },
     ]),
     ConfigModule.forRoot({ isGlobal: true }),
-    JwtModule.registerAsync({
-      imports: [ConfigModule],
-      useFactory: async (configService: ConfigService) => ({
-        secret: configService.get('JWT_SECRET'),
-      }),
-      inject: [ConfigService],
-    }),
+    // JwtModule.registerAsync({
+    //   imports: [ConfigModule],
+    //   useFactory: async (configService: ConfigService) => ({
+    //     secret: configService.get('JWT_SECRET'),
+    //   }),
+    //   inject: [ConfigService],
+    // }),
+
+    JwtModule.register({ secret: process.env.JWT_SECRET }), //static access
   ],
   controllers: [AppController],
   providers: [AppService],

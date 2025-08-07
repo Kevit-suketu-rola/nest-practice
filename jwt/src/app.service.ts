@@ -1,15 +1,19 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Req } from '@nestjs/common';
 import { LoginDto, SignupDto } from './dtos/user.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from './models/user.model';
 import { Model } from 'mongoose';
 import bcrypt from 'node_modules/bcryptjs';
 import { JwtService } from '@nestjs/jwt';
+import { PostDto } from './dtos/post.dto';
+import { Post } from './models/post.model';
+import { log } from 'util';
 
 @Injectable()
 export class AppService {
   constructor(
     @InjectModel(User.name) private userModel: Model<User>,
+    @InjectModel(Post.name) private postModel: Model<Post>,
     private jwtService: JwtService,
   ) {}
 
@@ -21,8 +25,11 @@ export class AppService {
     return bcrypt.compare(password, hashed);
   }
 
-  getHello(): string {
-    return 'Hello World!';
+  async getUsers() {
+    return await this.userModel
+      .find({}, { __v: 0, password: 0 })
+      .populate('posts')
+      .exec();
   }
 
   async signupUser(user: SignupDto) {
@@ -33,7 +40,7 @@ export class AppService {
 
       const newUser = new this.userModel(user);
       // password encoding ---
-      let password = await this.hashPassword(user.password);
+      let password = await bcrypt.hash(user.password, 10);
       newUser.password = password;
       await newUser.save();
       return { message: 'user created successfully' };
@@ -53,7 +60,7 @@ export class AppService {
       }
 
       // password decoding ---
-      const matched = await this.compare(user.password, found.password);
+      const matched = await bcrypt.compare(user.password, found.password);
 
       if (!matched) {
         throw new HttpException('Invalid credentials', HttpStatus.BAD_REQUEST);
@@ -65,7 +72,6 @@ export class AppService {
           expiresIn: '1h',
         },
       );
-
       return {
         message: 'Logged in successfully',
         token,
@@ -76,14 +82,49 @@ export class AppService {
     }
   }
 
-  async verifyToken(token: string) {
+  async createPost(post: PostDto, @Req() req: any) {
     try {
-      return this.jwtService.verify(token);
+      const newPost: PostDto = {
+        title: post.title,
+        description: post.description,
+        image: post.image ? post.image : undefined,
+      };
+
+      const createdPost = await this.postModel.create(newPost);
+
+      const user = await this.userModel.findByIdAndUpdate(req.user.userId, {
+        $push: { posts: createdPost._id },
+      });
+
+      return { message: 'Post created successfully' };
     } catch (err) {
-      throw new HttpException(
-        'Invalid or expired token',
-        HttpStatus.UNAUTHORIZED,
-      );
+      return err;
+    }
+  }
+
+  async removePost(id: string, @Req() req: any) {
+    try {
+      let isCreator = !!(await this.userModel.findOne(
+        {
+          _id: req.user.userId,
+          posts: id,
+        },
+        { name: 1 },
+      ));
+
+      if (!isCreator) {
+        throw new HttpException('Unauthorized', HttpStatus.UNAUTHORIZED);
+      }
+
+      await this.postModel.findByIdAndDelete(id);
+
+      const user = await this.userModel.findByIdAndUpdate(req.user.userId, {
+        $pull: { posts: id },
+      });
+
+      return { message: 'Post deleted successfully' };
+    } catch (err) {
+      return err;
     }
   }
 }
