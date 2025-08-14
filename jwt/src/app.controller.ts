@@ -17,6 +17,7 @@ import { JwtAuthGuard } from './auth.guard';
 export class AppController {
   constructor(private readonly appService: AppService) {}
 
+  @UseGuards(JwtAuthGuard)
   @Get()
   getAll() {
     return this.appService.getUsers();
@@ -32,6 +33,12 @@ export class AppController {
   login(@Body() user: LoginDto) {
     let res = this.appService.loginUser(user);
     return res;
+  }
+  
+  @UseGuards(JwtAuthGuard)
+  @Post('logout')
+  logout(@Req() req: any) {
+    return this.appService.logoutUser(req);
   }
 
   @UseGuards(JwtAuthGuard)

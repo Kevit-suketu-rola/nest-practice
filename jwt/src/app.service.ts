@@ -1,4 +1,10 @@
-import { HttpException, HttpStatus, Injectable, Req } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { LoginDto, SignupDto } from './dtos/user.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from './models/user.model';
@@ -8,12 +14,15 @@ import { JwtService } from '@nestjs/jwt';
 import { PostDto } from './dtos/post.dto';
 import { Post } from './models/post.model';
 import { log } from 'util';
+import { Token } from './models/token.model';
+import { JwtAuthGuard } from './auth.guard';
 
 @Injectable()
 export class AppService {
   constructor(
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(Post.name) private postModel: Model<Post>,
+    @InjectModel(Token.name) private tokenModel: Model<Token>,
     private jwtService: JwtService,
   ) {}
 
@@ -55,6 +64,13 @@ export class AppService {
         .findOne({ email: user.email }, { __v: 0 })
         .lean();
 
+      const isLoggedIn = !!(await this.tokenModel.findOne({
+        userId: found?._id,
+      }));
+
+      if (isLoggedIn)
+        throw new HttpException('Already logged in', HttpStatus.BAD_REQUEST);
+
       if (!found) {
         throw new HttpException('User not found', HttpStatus.NOT_FOUND);
       }
@@ -72,13 +88,31 @@ export class AppService {
           expiresIn: '1h',
         },
       );
+
+      await this.tokenModel.create({
+        token,
+        userId: found._id,
+      });
+
       return {
         message: 'Logged in successfully',
         token,
       };
     } catch (err) {
-      console.error('Login error:', err);
-      throw err;
+      return { message: 'login', error: err.message };
+    }
+  }
+
+  @UseGuards(JwtAuthGuard)
+  async logoutUser(req: any) {
+    try {
+      await this.tokenModel.deleteMany({
+        userId: req.user.userId,
+      });
+
+      return { message: 'Logged out successfully' };
+    } catch (err) {
+      return err;
     }
   }
 
